@@ -8,11 +8,17 @@ class Settings(BaseSettings):
     """Configurações do backend carregadas do ambiente ou de .env."""
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-flash-latest"
+    gemini_model: str = "gemini-2.5-flash"
     google_client_id: str = ""
     cors_origins: str = "http://localhost:5173"
     app_name: str = "Guia do Turista Inteligente API"
     app_version: str = "2.0.0"
+    support_api_key: str = ""
+    delivery_receipt_key: str = ""
+    n8n_webhook_auth_token: str = ""
+    n8n_dlq_webhook_url: str = ""
+    n8n_dispatch_webhook_url: str = ""
+    n8n_climate_webhook_url: str = ""
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",

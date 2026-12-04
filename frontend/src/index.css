@@ -684,8 +684,130 @@ footer {
   color: #fff;
 }
 
-.panel .guide-panel:empty {
+.guide-panel,
+.dispatch-form {
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid #d5d8ca;
+  border-radius: 12px;
+  background: #f8f6f0;
+}
+
+.guide-panel > h3,
+.dispatch-form > h3 {
+  margin: 0 0 16px;
+}
+
+.guide-panel > label,
+.dispatch-form > label {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+}
+
+.gemini-history {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.gemini-message {
+  padding: 14px 16px;
+  border-radius: 10px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.gemini-message-user {
+  background: #e8eee5;
+}
+
+.gemini-message-assistant,
+.gemini-current {
+  background: #fff;
+  border: 1px solid #e1e4dc;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.gemini-current:empty {
   display: none;
+}
+
+.gemini-markdown {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+.gemini-markdown > :first-child {
+  margin-top: 0;
+}
+
+.gemini-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.gemini-markdown h1,
+.gemini-markdown h2,
+.gemini-markdown h3,
+.gemini-markdown h4,
+.gemini-markdown h5,
+.gemini-markdown h6 {
+  margin: 1.1em 0 0.45em;
+  line-height: 1.3;
+}
+
+.gemini-markdown p {
+  margin: 0.6em 0;
+}
+
+.gemini-markdown ul,
+.gemini-markdown ol {
+  margin: 0.6em 0;
+  padding-inline-start: 1.5em;
+}
+
+.gemini-markdown li + li {
+  margin-top: 0.25em;
+}
+
+.gemini-markdown code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: #eef0ea;
+  font-family: Consolas, monospace;
+}
+
+.dark .guide-panel,
+.dark .dispatch-form {
+  background: #1b241f;
+  border-color: #445148;
+  color: #edf2eb;
+}
+
+.dark .gemini-message-user {
+  background: #2a3a30;
+}
+
+.dark .gemini-message-assistant,
+.dark .gemini-current {
+  background: #26332b;
+  border-color: #445148;
+  color: #edf2eb;
+}
+
+.dark .gemini-markdown code {
+  background: #17201c;
+}
+
+@media (max-width: 640px) {
+  .guide-panel,
+  .dispatch-form,
+  .gemini-message,
+  .gemini-current {
+    padding: 12px;
+  }
 }
 
 

@@ -1,0 +1,254 @@
+{
+  "name": "turismo-despachar-roteiro",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "turismo-despachar-roteiro",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "dispatch-webhook",
+      "name": "Webhook despacho",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [240, 260],
+      "webhookId": "turismo-despachar-roteiro"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const event = $json.body || $json;\nconst auth = String(($json.headers || {}).authorization || '');\nif (!$env.N8N_WEBHOOK_AUTH_TOKEN || auth !== `Bearer ${$env.N8N_WEBHOOK_AUTH_TOKEN}`) throw new Error('Unauthorized webhook');\nif (!event.dispatch_id || !event.correlation_id || !event.content) throw new Error('Invalid dispatch payload');\nconst recipient = String(event.recipient || '').trim();\nconst channel = String(event.channel || '');\nif (channel === 'email' && !/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$/i.test(recipient)) throw new Error('Invalid email recipient');\nif (channel === 'whatsapp' && !/^\\+[1-9]\\d{7,14}$/.test(recipient)) throw new Error('Invalid WhatsApp recipient');\nif (!['email', 'whatsapp'].includes(channel)) throw new Error('Unsupported channel');\nif (String(event.content.text || '').length > 12000 || String(event.content.html || '').length > 20000) throw new Error('Dispatch content too large');\nreturn { json: { ...event, recipient, channel } };"
+      },
+      "id": "dispatch-validate",
+      "name": "Validar autenticação e conteúdo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 260]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "typeValidation": "strict", "version": 2},
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.channel}}",
+                    "rightValue": "email",
+                    "operator": {"type": "string", "operation": "equals"}
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            },
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "typeValidation": "strict", "version": 2},
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.channel}}",
+                    "rightValue": "whatsapp",
+                    "operator": {"type": "string", "operation": "equals"}
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "whatsapp"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dispatch-channel",
+      "name": "Roteamento por canal",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [720, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "Authorization", "value": "={{'Bearer ' + $env.RESEND_API_KEY}}"},
+            {"name": "Content-Type", "value": "application/json"}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { from: $env.RESEND_FROM_EMAIL, to: [$json.recipient], subject: 'Seu roteiro de viagem', html: $json.content.html, text: $json.content.text } }}",
+        "options": {
+          "response": {"response": {"responseFormat": "json"}}
+        }
+      },
+      "id": "dispatch-email",
+      "name": "Enviar e-mail pelo Resend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{'https://graph.facebook.com/' + $env.WHATSAPP_GRAPH_API_VERSION + '/' + $env.WHATSAPP_PHONE_NUMBER_ID + '/messages'}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "Authorization", "value": "={{'Bearer ' + $env.WHATSAPP_ACCESS_TOKEN}}"},
+            {"name": "Content-Type", "value": "application/json"}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { messaging_product: 'whatsapp', recipient_type: 'individual', to: $json.recipient.replace('+', ''), type: 'text', text: { preview_url: false, body: $json.content.text } } }}",
+        "options": {
+          "response": {"response": {"responseFormat": "json"}}
+        }
+      },
+      "id": "dispatch-whatsapp",
+      "name": "Enviar pelo WhatsApp Cloud API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 360]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('Validar autenticação e conteúdo').first().json;\nconst provider = request.channel === 'email' ? 'resend' : 'whatsapp-cloud-api';\nconst confirmation = request.channel === 'email' ? $json.id : (($json.messages || [])[0] || {}).id;\nreturn { json: { dispatch_id: request.dispatch_id, status: 'processando', provedor: provider, confirmacao_id: confirmation || null, entrega_confirmada: false } };"
+      },
+      "id": "dispatch-result",
+      "name": "Preparar estado de processamento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1220, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/v1/internal/despachos/{{$json.dispatch_id}}/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "X-Support-Key", "value": "={{$env.SUPPORT_API_KEY}}"}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: $json.status, provedor: $json.provedor } }}",
+        "options": {}
+      },
+      "id": "dispatch-update",
+      "name": "Atualizar estado no backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1460, 260]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('Validar autenticação e conteúdo').first().json;\nreturn { json: { dispatch_id: request.dispatch_id, status: 'processando', delivery_confirmed: false, message: 'Provider accepted the request; delivery receipt is still pending.' } };"
+      },
+      "id": "dispatch-response",
+      "name": "Responder sem afirmar entrega",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1700, 260]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "turismo-despachar-roteiro-recibo",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "receipt-webhook",
+      "name": "Webhook de recibo de entrega",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [240, 620],
+      "webhookId": "turismo-despachar-roteiro-recibo"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const event = $json.body || $json;\nconst secret = String(($json.headers || {})['x-delivery-receipt-secret'] || '');\nif (!$env.N8N_DELIVERY_RECEIPT_SECRET || secret !== $env.N8N_DELIVERY_RECEIPT_SECRET) throw new Error('Unauthorized delivery receipt');\nif (event.provider_signature_verified !== true || event.status !== 'delivered' || !event.dispatch_id || !event.confirmation_id) throw new Error('Unverified delivery receipt; configure provider signature validation before this node');\nreturn { json: { dispatch_id: String(event.dispatch_id), provedor: String(event.provedor || 'provider').slice(0, 80), confirmacao_id: String(event.confirmation_id).slice(0, 200), evento_confirmado: 'delivered' } };"
+      },
+      "id": "receipt-validate",
+      "name": "Validar recibo autenticado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 620]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/v1/internal/despachos/{{$json.dispatch_id}}/entrega",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "X-Support-Key", "value": "={{$env.SUPPORT_API_KEY}}"},
+            {"name": "X-Delivery-Receipt-Key", "value": "={{$env.DELIVERY_RECEIPT_KEY}}"}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provedor: $json.provedor, confirmacao_id: $json.confirmacao_id, evento_confirmado: $json.evento_confirmado } }}",
+        "options": {}
+      },
+      "id": "receipt-backend",
+      "name": "Registrar entrega confirmada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 620]
+    }
+  ],
+  "connections": {
+    "Webhook despacho": {
+      "main": [[{"node": "Validar autenticação e conteúdo", "type": "main", "index": 0}]]
+    },
+    "Validar autenticação e conteúdo": {
+      "main": [[{"node": "Roteamento por canal", "type": "main", "index": 0}]]
+    },
+    "Roteamento por canal": {
+      "main": [
+        [{"node": "Enviar e-mail pelo Resend", "type": "main", "index": 0}],
+        [{"node": "Enviar pelo WhatsApp Cloud API", "type": "main", "index": 0}]
+      ]
+    },
+    "Enviar e-mail pelo Resend": {
+      "main": [[{"node": "Preparar estado de processamento", "type": "main", "index": 0}]]
+    },
+    "Enviar pelo WhatsApp Cloud API": {
+      "main": [[{"node": "Preparar estado de processamento", "type": "main", "index": 0}]]
+    },
+    "Preparar estado de processamento": {
+      "main": [[{"node": "Atualizar estado no backend", "type": "main", "index": 0}]]
+    },
+    "Atualizar estado no backend": {
+      "main": [[{"node": "Responder sem afirmar entrega", "type": "main", "index": 0}]]
+    },
+    "Webhook de recibo de entrega": {
+      "main": [[{"node": "Validar recibo autenticado", "type": "main", "index": 0}]]
+    },
+    "Validar recibo autenticado": {
+      "main": [[{"node": "Registrar entrega confirmada", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ad520d32-0e91-46cc-a098-b8c04ca07910",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

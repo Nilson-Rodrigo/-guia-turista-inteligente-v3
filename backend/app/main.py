@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from time import perf_counter
+from time import monotonic
 from uuid import uuid4
 
 import httpx
@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .core.config import get_settings
 from .routers.auth import router as auth_router
+from .routers.internal import router as internal_router
 from .routers.roteiros import router as roteiros_router
 from .routers.telemetria import router as telemetria_router
 
@@ -16,6 +17,7 @@ from .routers.telemetria import router as telemetria_router
 async def lifespan(app: FastAPI):
     app.state.http_client = httpx.AsyncClient(timeout=httpx.Timeout(6.0))
     app.state.ready = True
+    app.state.started_monotonic = monotonic()
     try:
         yield
     finally:
@@ -36,18 +38,17 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Process-Time", "X-Request-ID"],
+    expose_headers=["X-Request-ID"],
 )
 app.include_router(roteiros_router)
 app.include_router(auth_router)
 app.include_router(telemetria_router)
+app.include_router(internal_router)
 
 
 @app.middleware("http")
 async def observabilidade(request, call_next):
-    inicio = perf_counter()
     response = await call_next(request)
-    response.headers["X-Process-Time"] = f"{(perf_counter() - inicio) * 1000:.2f}ms"
     response.headers["X-Request-ID"] = request.headers.get("X-Request-ID", uuid4().hex)
     return response
 
@@ -61,10 +62,3 @@ async def healthz() -> dict[str, str]:
 async def readyz() -> dict[str, str]:
     status = "ready" if getattr(app.state, "ready", False) else "starting"
     return {"status": status}
-
-
-@app.get("/metrics", include_in_schema=False)
-async def metrics_root():
-    from .routers.telemetria import metrics
-
-    return await metrics()

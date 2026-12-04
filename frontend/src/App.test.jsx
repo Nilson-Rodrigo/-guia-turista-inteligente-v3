@@ -63,8 +63,18 @@ it("visitante preenche viagem e consulta mapa, custo e histórico", async () => 
         custo_por_passageiro: 400,
         autonomia_por_carga: 600,
       };
-    if (path.endsWith("/resumo"))
-      return { roteiros_gerados: 1, circuitos: { weather: "closed" } };
+    if (path.endsWith("/despachar"))
+      return {
+        despacho_id: "dispatch-1",
+        status: "solicitacao_recebida",
+        entrega_confirmada: false,
+      };
+    if (path.endsWith("/despachos/dispatch-1"))
+      return {
+        despacho_id: "dispatch-1",
+        status: "falhou",
+        entrega_confirmada: false,
+      };
     if (path.endsWith("/roteiros")) return trips;
     return {};
   });
@@ -81,4 +91,25 @@ it("visitante preenche viagem e consulta mapa, custo e histórico", async () => 
   expect(await screen.findByText("Pelourinho")).toBeTruthy();
   expect((await screen.findAllByText(/400,00/)).length).toBe(2);
   expect(await screen.findByText("Abrir")).toBeTruthy();
+
+  mocks.streamGuia.mockImplementation(async (_body, _user, onEvent) => {
+    onEvent({
+      chunk: "## Guia\n\n**Resposta única** para a viagem.",
+      done: true,
+    });
+  });
+  fireEvent.click(screen.getByText("Gerar guia personalizado"));
+  expect(await screen.findByRole("heading", { name: "Guia" })).toBeTruthy();
+  expect(screen.getAllByText("Resposta única").length).toBe(1);
+
+  fireEvent.change(screen.getByLabelText("E-mail do destinatário"), {
+    target: { value: "teste@example.com" },
+  });
+  fireEvent.click(screen.getByText("Solicitar envio"));
+  fireEvent.click(await screen.findByText("Atualizar estado"));
+  expect(
+    await screen.findByText(
+      "Não foi possível concluir o processamento. Tente novamente.",
+    ),
+  ).toBeTruthy();
 });

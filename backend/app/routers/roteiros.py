@@ -15,7 +15,6 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from fastapi.responses import Response
 
 from ..core.concurrency import active_requests, request_lock
 from ..core.config import get_settings
@@ -24,15 +23,20 @@ from ..schemas.guia import GuiaStreamRequest
 from ..schemas.mapa import MapaRotaResponse
 from ..schemas.viagem_avancada import CustosRequest, CustosResponse, MapaRotaRequest
 from ..schemas.roteiros import RoteiroRequest, RoteiroResponse
+from ..schemas.despacho import SolicitarDespacho
 from ..services.custos_service import calcular_custos
 from ..services.altimetria_service import obter_altimetria
-from ..services.gemini_service import gerar_guia_stream
-from ..services.gpx_service import gerar_gpx
+from ..services.gemini_service import gerar_guia_stream, selecionar_idioma
 from ..services.clima_service import buscar_coordenadas, obter_clima
 from ..services.rota_service import obter_percurso, obter_rota_com_geometria
 from ..services.integracao_anp_service import obter_postos_da_rota
-from ..services.share import criar_link_compartilhamento
 from ..services.storage_service import listar_roteiros, remover_roteiro, salvar_roteiro
+from ..services.despacho_service import (
+    criar_despacho,
+    obter_estado,
+    preparar_conteudo,
+    processar_despacho,
+)
 
 from ..core.dependencies import obter_usuario, obter_http_client
 from ..core.catalogo import catalogo, DESTINOS
@@ -40,52 +44,6 @@ from ..core.catalogo import catalogo, DESTINOS
 router = APIRouter(
     dependencies=[Depends(obter_usuario)], prefix="/api/v1/roteiros", tags=["Roteiros"]
 )
-
-
-@router.post("/compartilhar", summary="Cria um link de compartilhamento")
-async def compartilhar(
-    payload: dict[str, object], background_tasks: BackgroundTasks
-) -> dict[str, str]:
-    canal = str(payload.get("canal", "whatsapp"))
-    roteiro = payload.get("roteiro", {})
-    if not isinstance(roteiro, dict):
-        raise HTTPException(status_code=422, detail="roteiro deve ser um objeto")
-    import logging
-
-    background_tasks.add_task(
-        logging.getLogger("compartilhamento").info,
-        "Link preparado para canal %s",
-        canal,
-    )
-    return {"canal": canal, "link": criar_link_compartilhamento(roteiro, canal)}
-
-
-@router.post("/exportar/gpx", summary="Exporta a geometria como GPX 1.1")
-async def exportar_gpx(payload: dict[str, object]) -> Response:
-    geometria = payload.get("geometria", [])
-    if not isinstance(geometria, list):
-        raise HTTPException(status_code=422, detail="geometria deve ser uma lista")
-    if not geometria or not all(
-        isinstance(pt, list)
-        and len(pt) == 2
-        and all(isinstance(v, (int, float)) for v in pt)
-        and -180 <= pt[0] <= 180
-        and -90 <= pt[1] <= 90
-        for pt in geometria
-    ):
-        raise HTTPException(
-            422, "Geometria deve conter pares [longitude, latitude] válidos"
-        )
-    conteudo = gerar_gpx(
-        str(payload.get("origem", "Origem")),
-        str(payload.get("destino", "Destino")),
-        geometria,
-    )
-    return Response(
-        content=conteudo,
-        media_type="application/gpx+xml",
-        headers={"Content-Disposition": "attachment; filename=roteiro.gpx"},
-    )
 
 
 @router.post(
@@ -160,12 +118,17 @@ async def mapa_rota(
 async def stream_guia(
     payload: GuiaStreamRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     x_user_id: str | None = Header(default=None),
 ) -> StreamingResponse:
     if x_user_id and not get_session(x_user_id):
         raise HTTPException(status_code=401, detail="Sessão ausente ou expirada")
 
     async def eventos():
+        idioma = selecionar_idioma(
+            payload.idioma,
+            request.headers.get("Accept-Language"),
+        )
         async for evento in gerar_guia_stream(
             payload.destino,
             payload.dias_estadia,
@@ -174,6 +137,11 @@ async def stream_guia(
             payload.clima_info,
             payload.atrativos,
             payload.gastronomia,
+            idioma,
+            payload.preferencias.model_dump(),
+            [item.model_dump() for item in payload.historico],
+            payload.pergunta,
+            background_tasks,
         ):
             if await request.is_disconnected():
                 break
@@ -217,7 +185,13 @@ async def planejar_roteiro(
         if await request.is_disconnected():
             raise HTTPException(499, "Cliente desconectado")
         clima, percurso = await asyncio.gather(
-            obter_clima(client, destino["latitude"], destino["longitude"]),
+            obter_clima(
+                client,
+                destino["latitude"],
+                destino["longitude"],
+                background_tasks,
+                selecionar_idioma(None, request.headers.get("Accept-Language")),
+            ),
             obter_percurso(client, origem, destino),
         )
         roteiro = RoteiroResponse(
@@ -251,6 +225,55 @@ async def planejar_roteiro(
     finally:
         async with request_lock:
             active_requests.discard(request_key)
+
+
+@router.post(
+    "/despachar",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Solicita o despacho transacional de um roteiro",
+)
+async def solicitar_despacho(
+    payload: SolicitarDespacho,
+    background_tasks: BackgroundTasks,
+    user_id: str = Depends(obter_usuario),
+) -> dict[str, str | bool]:
+    despacho_id = uuid4().hex
+    correlation_id = str(uuid4())
+    criar_despacho(
+        despacho_id,
+        user_id,
+        payload.canal,
+        payload.destinatario,
+    )
+    event = {
+        "dispatch_id": despacho_id,
+        "correlation_id": correlation_id,
+        "channel": payload.canal,
+        "recipient": payload.destinatario,
+        "content": preparar_conteudo(payload.roteiro),
+    }
+    background_tasks.add_task(
+        processar_despacho,
+        despacho_id,
+        correlation_id,
+        event,
+    )
+    return {
+        "despacho_id": despacho_id,
+        "status": "solicitacao_recebida",
+        "entrega_confirmada": False,
+    }
+
+
+@router.get("/despachos/{despacho_id}")
+async def consultar_despacho(
+    despacho_id: str,
+    user_id: str = Depends(obter_usuario),
+) -> dict:
+    record = obter_estado(despacho_id, user_id)
+    if not record:
+        raise HTTPException(404, "Despacho não encontrado")
+    return record
 
 
 @router.get(

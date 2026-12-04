@@ -1,0 +1,201 @@
+{
+  "name": "turismo-chatops",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "id": "chatops-trigger",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const message = $json.message || {};\nconst chatId = String(message.chat?.id || '');\nconst allowed = String($env.TELEGRAM_ALLOWED_CHAT_ID || '');\nif (!allowed || chatId !== allowed) return [];\nconst command = String(message.text || '').trim().split(/\\s+/)[0].toLowerCase();\nconst endpoints = { '/status': 'status', '/uptime': 'uptime', '/telemetria': 'telemetria', '/testardlq': 'testardlq' };\nif (!endpoints[command]) return [];\nreturn { json: { chatId, command, endpoint: endpoints[command], method: command === '/testardlq' ? 'POST' : 'GET' } };"
+      },
+      "id": "chatops-auth",
+      "name": "Validar chat e comando",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.command}}",
+                    "rightValue": "/status",
+                    "operator": {"type": "string", "operation": "equals"}
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "status"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.command}}",
+                    "rightValue": "/uptime",
+                    "operator": {"type": "string", "operation": "equals"}
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "uptime"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.command}}",
+                    "rightValue": "/telemetria",
+                    "operator": {"type": "string", "operation": "equals"}
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telemetria"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.command}}",
+                    "rightValue": "/testardlq",
+                    "operator": {"type": "string", "operation": "equals"}
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "testardlq"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "chatops-switch",
+      "name": "Comandos autorizados",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "method": "={{$json.method}}",
+        "url": "={{$env.BACKEND_URL}}/api/v1/internal/{{$json.endpoint}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Support-Key",
+              "value": "={{$env.SUPPORT_API_KEY}}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {"responseFormat": "json"}
+          }
+        }
+      },
+      "id": "chatops-backend",
+      "name": "Consultar API interna",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('Validar chat e comando').first().json;\nconst response = JSON.stringify($json).slice(0, 3500);\nreturn { json: { chatId: request.chatId, text: `*${request.command}*\\n${response}` } };"
+      },
+      "id": "chatops-format",
+      "name": "Formatar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1220, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$json.chatId}}",
+        "text": "={{$json.text}}",
+        "additionalFields": {"disable_web_page_preview": true}
+      },
+      "id": "chatops-reply",
+      "name": "Responder no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1460, 300]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [[{"node": "Validar chat e comando", "type": "main", "index": 0}]]
+    },
+    "Validar chat e comando": {
+      "main": [[{"node": "Comandos autorizados", "type": "main", "index": 0}]]
+    },
+    "Comandos autorizados": {
+      "main": [
+        [{"node": "Consultar API interna", "type": "main", "index": 0}],
+        [{"node": "Consultar API interna", "type": "main", "index": 0}],
+        [{"node": "Consultar API interna", "type": "main", "index": 0}],
+        [{"node": "Consultar API interna", "type": "main", "index": 0}]
+      ]
+    },
+    "Consultar API interna": {
+      "main": [[{"node": "Formatar resposta", "type": "main", "index": 0}]]
+    },
+    "Formatar resposta": {
+      "main": [[{"node": "Responder no Telegram", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c0a8859b-b718-4c63-99ea-bcb2a13f7a30",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

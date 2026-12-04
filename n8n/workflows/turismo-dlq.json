@@ -1,0 +1,62 @@
+{
+  "name": "turismo-dlq",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "turismo-dlq",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "dlq-webhook",
+      "name": "Webhook DLQ",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [240, 300],
+      "webhookId": "turismo-dlq"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const event = $json.body || $json;\nconst auth = String(($json.headers || {}).authorization || '');\nif (!$env.N8N_WEBHOOK_AUTH_TOKEN || auth !== `Bearer ${$env.N8N_WEBHOOK_AUTH_TOKEN}`) throw new Error('Unauthorized webhook');\nif (!event.correlation_id || !event.service || !event.occurred_at) throw new Error('Invalid DLQ event');\nconst clean = value => String(value || '').replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]').replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL]').replace(/\\+?\\d[\\d ()-]{7,}\\d/g, '[PHONE]').slice(0, 10000);\nconst escape = value => clean(value).replace(/([_*`])/g, '\\\\$1');\nconst trace = clean(event.stack_trace).replace(/[`\\\\]/g, '\\\\$&');\nreturn { json: { text: `*Falha técnica*\\n*ID:* ${escape(event.correlation_id)}\\n*Serviço:* ${escape(event.service)}\\n*Horário:* ${escape(event.occurred_at)}\\n*Erro:* ${escape(event.error)}\\n*Stack trace sanitizado:*\\n${trace}` } };"
+      },
+      "id": "dlq-validate",
+      "name": "Validar e formatar alerta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "={{$json.text}}",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "dlq-telegram",
+      "name": "Alertar suporte no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Webhook DLQ": {
+      "main": [[{"node": "Validar e formatar alerta", "type": "main", "index": 0}]]
+    },
+    "Validar e formatar alerta": {
+      "main": [[{"node": "Alertar suporte no Telegram", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b19a288e-8a5a-4cb7-b6bd-876c38fe9b01",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
