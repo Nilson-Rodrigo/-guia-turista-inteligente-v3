@@ -422,7 +422,7 @@ export default function App() {
   return (
     <main className={dark ? "app dark" : "app"}>
       <header className="topbar">
-        <h1>Guia do Turista</h1>
+        <h1 className="travel-brand"><span aria-hidden="true">✳</span> Guia do Turista <small>V3</small></h1>
         <button onClick={() => setDark(!dark)} aria-label="Alternar tema">
           {dark ? "Tema claro" : "Tema escuro"}
         </button>
@@ -451,7 +451,8 @@ export default function App() {
       )}
       {!online && <p role="status">Você está offline.</p>}
       {!user ? (
-        <section className="hero">
+        <section className="hero travel-hero">
+          <span className="travel-kicker">EXPLORE • DESCUBRA • VIAJE</span>
           <h2>Explore o Brasil com um roteiro seu.</h2>
           <p>Mapas, clima, custos e um guia para a viagem.</p>
           <button className="primary-button" onClick={visitor}>
@@ -463,7 +464,8 @@ export default function App() {
         </section>
       ) : (
         <>
-          <section className="hero">
+          <section className="hero travel-hero">
+            <span className="travel-kicker">SEU PLANEJADOR DE VIAGENS</span>
             <h2>Seu próximo destino começa aqui.</h2>
             <p>Planeje a rota e confirme as condições antes de viajar.</p>
           </section>
@@ -810,7 +812,7 @@ export default function App() {
               </p>
             </section>
           )}
-          <section className="panel">
+          <section className="panel saved-trips">
             <h2>Viagens salvas</h2>
             {!history.length && <p>Nenhuma viagem salva.</p>}
             {history.map((t) => (

@@ -1058,3 +1058,49 @@ footer {
 }
 
 /* FIM - POSTOS DE COMBUSTIVEIS ANP */
+/* Travel V3 — visual layer; existing map and application behavior preserved. */
+.app { --bg:#f3f7f6; --surface:#fff; --ink:#17332f; --muted:#526c67; --line:#d8e5e1; --accent:#087d68; --soft:#eaf5f1; --field:#f8fbfa; color:var(--ink); background:var(--bg); padding:0 max(20px,calc((100vw - 1240px)/2)); }
+.app.dark { --bg:#101e22; --surface:#192c30; --ink:#e9f5f1; --muted:#a9c2bd; --line:#365056; --accent:#65d9b6; --soft:#203d3b; --field:#14262a; }
+.app .topbar { background:transparent; border-color:var(--line); min-height:80px; padding:12px 0; }
+.travel-brand { display:flex; align-items:center; gap:10px; margin-right:auto; letter-spacing:-.7px; }
+.travel-brand > span { display:grid; place-items:center; background:#087d68; color:white; width:42px; height:42px; border-radius:13px; font-size:27px; }
+.travel-brand small { font-size:11px; color:var(--accent); border:1px solid var(--line); border-radius:20px; padding:5px 8px; letter-spacing:0; }
+.app .travel-hero { position:relative; isolation:isolate; overflow:hidden; margin:24px 0; padding:clamp(28px,5vw,64px); border-radius:26px; color:#fff; background:linear-gradient(115deg,#103e43,#087d68); align-items:flex-start; gap:16px; }
+.travel-hero::after { content:""; position:absolute; z-index:-1; width:420px; height:420px; border:1px solid #ffffff30; border-radius:50%; right:-100px; top:-160px; box-shadow:0 0 0 36px #ffffff0d,0 0 0 76px #ffffff0a,0 0 0 116px #ffffff08; pointer-events:none; }
+.travel-kicker,.travel-step { font-size:11px; font-weight:700; letter-spacing:1.8px; }
+.travel-kicker { color:#b7f4df; }
+.app .travel-hero h2 { font-size:clamp(2rem,4.7vw,4rem); max-width:720px; letter-spacing:-.045em; line-height:1.08; }
+.app .travel-hero p { color:#e1f5ee; font-size:1rem; max-width:620px; }
+.app .panel,.app .planner { background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:22px; padding:clamp(20px,3vw,36px); margin:24px 0; max-width:none; box-shadow:0 10px 30px #123d3410; }
+.planner-heading { margin-bottom:22px; }
+.travel-step { color:var(--accent); }
+.app .planner-heading h2 { margin:8px 0; font-size:clamp(1.5rem,3vw,2rem); }
+.planner-heading p,.app .planner > p,.app footer { color:var(--muted); }
+.app .planner > .form-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px 20px; }
+.app .planner .location-fields { grid-column:span 2; grid-template-columns:minmax(0,1fr) 82px; background:var(--soft); border-radius:14px; padding:12px; }
+.app label { font-size:13px; font-weight:600; color:var(--ink); }
+.app input:not([type=checkbox]),.app select,.app textarea { font:inherit; font-weight:400; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:10px; padding:12px; min-height:46px; width:100%; }
+.app textarea { min-height:100px; resize:vertical; }
+.app input::placeholder,.app textarea::placeholder { color:var(--muted); opacity:.85; }
+.app select option { color:var(--ink); background:var(--surface); }
+.app button { font:inherit; font-size:14px; font-weight:650; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); padding:11px 16px; margin:0; transition:background .15s,box-shadow .15s; }
+.app button:hover:not(:disabled) { background:var(--soft); }
+.app .primary-button,.app .guide-panel > button,.app .dispatch-form > button { background:#087d68; border-color:#087d68; color:white; }
+.app .primary-button:hover:not(:disabled),.app .guide-panel > button:hover:not(:disabled),.app .dispatch-form > button:hover:not(:disabled) { background:#066553; }
+.app .travel-hero .primary-button { background:white; color:#075b4e; border-color:white; }
+.planner-actions { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-top:24px; }
+.app .planner-actions .primary-button { min-width:200px; justify-content:center; }
+.app .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.app .metrics span { background:var(--soft); color:var(--ink); border:1px solid var(--line); padding:20px 14px; border-radius:14px; font-weight:700; }
+.app .route-map { border:1px solid var(--line); border-radius:16px; overflow:hidden; height:clamp(340px,50vh,560px); }
+.app .guide-panel,.app .dispatch-form { background:var(--soft); border:1px solid var(--line); border-radius:16px; padding:clamp(16px,3vw,28px); }
+.app .gemini-message,.app .gemini-current { border-radius:14px; border-color:var(--line); }
+.app .gemini-message-assistant,.app .gemini-current { background:var(--surface); color:var(--ink); }
+.app .gemini-message-user { background:var(--field); color:var(--ink); }
+.app .route-card { background:var(--field); border:1px solid var(--line); border-radius:12px; padding:14px; margin:10px 0; }
+.app a { color:var(--accent); }
+.app footer { font-size:13px; }
+.app .error { border-radius:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+@media(max-width:850px){ .app .planner > .form-grid,.app .metrics {grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-width:520px){ .app {padding:0 12px;} .app .planner > .form-grid,.app .metrics {grid-template-columns:minmax(0,1fr);} .app .planner .location-fields {grid-column:span 1;} .planner-actions > button {width:100%;} .travel-brand {width:100%;} .app .route-card span {min-width:0; width:100%;} }
+@media(prefers-reduced-motion:reduce){.app button{transition:none;}}
