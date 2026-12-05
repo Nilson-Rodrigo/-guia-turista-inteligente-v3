@@ -3,6 +3,7 @@ import { api, streamGuia } from "./services/api";
 import { getCurrentPosition, haversineKm } from "./services/geolocation";
 import RoteiroForm, { initialForm } from "./components/RoteiroForm";
 import MapaRota from "./components/MapaRota";
+import GeminiMarkdown from "./components/GeminiMarkdown";
 import { useNetworkStatus } from "./hooks/useNetworkStatus";
 const ROOT = "/api/v1/roteiros";
 const money = (n) =>
@@ -15,12 +16,27 @@ export default function App() {
     [mapa, setMapa] = useState(null),
     [cost, setCost] = useState(null),
     [guia, setGuia] = useState(""),
+    [guiaHistorico, setGuiaHistorico] = useState([]),
+    [guiaPergunta, setGuiaPergunta] = useState(""),
+    [guiaIdioma, setGuiaIdioma] = useState(
+      localStorage.getItem("guide-language") || "pt",
+    ),
+    [preferenciasGuia, setPreferenciasGuia] = useState({
+      ritmo: "moderado",
+      acompanhantes: "",
+      preferencias_gastronomicas: "",
+      interesses_turisticos: "",
+    }),
+    [canalDespacho, setCanalDespacho] = useState("email"),
+    [destinatarioDespacho, setDestinatarioDespacho] = useState(""),
+    [estadoDespacho, setEstadoDespacho] = useState(null),
+    [erroDespacho, setErroDespacho] = useState(""),
+    [despachando, setDespachando] = useState(false),
     [loading, setLoading] = useState(false),
     [guideLoading, setGuideLoading] = useState(false),
     [error, setError] = useState(""),
     [destinos, setDestinos] = useState([]),
     [suggestions, setSuggestions] = useState([]),
-    [tele, setTele] = useState(null),
     [dark, setDark] = useState(localStorage.getItem("theme") === "dark"),
     [saved, setSaved] = useState(null),
     [remaining, setRemaining] = useState(0);
@@ -37,6 +53,10 @@ export default function App() {
     setMapa(null);
     setCost(null);
     setGuia("");
+    setGuiaHistorico([]);
+    setGuiaPergunta("");
+    setEstadoDespacho(null);
+    setErroDespacho("");
   }
   function activate(u) {
     clear();
@@ -99,6 +119,9 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("theme", dark ? "dark" : "light");
   }, [dark]);
+  useEffect(() => {
+    localStorage.setItem("guide-language", guiaIdioma);
+  }, [guiaIdioma]);
   useEffect(() => {
     const id = import.meta.env.VITE_GOOGLE_CLIENT_ID;
     if (!id) return;
@@ -231,25 +254,18 @@ export default function App() {
     if (loading) return;
     setLoading(true);
     setError("");
-    const start = performance.now();
     try {
       setVehicle({ ...form });
       const response = await api(ROOT + "/planejar", {
         method: "POST",
         user,
+        language: guiaIdioma,
         body: form,
         raw: true,
       });
       const trip = await response.json();
       await showTrip(trip, form);
       await loadHistory();
-      const stats = await api("/api/v1/telemetria/resumo", { user });
-      setTele({
-        ...stats,
-        latency: response.headers.get("X-Process-Time"),
-        requestId: response.headers.get("X-Request-ID"),
-        total: Math.round(performance.now() - start),
-      });
     } catch (e) {
       setError(e.message);
     } finally {
@@ -262,22 +278,57 @@ export default function App() {
     streamController.current = controller;
     setGuia("");
     setGuideLoading(true);
+    let responseText = "";
+    let fallback = false;
+    const pergunta = guiaPergunta.trim();
     try {
       await streamGuia(
         {
           destino: selected.destino,
           dias_estadia: selected.dias_estadia,
           estilo_viagem: selected.estilo_viagem,
+          idioma: guiaIdioma,
+          preferencias: {
+            ...preferenciasGuia,
+            interesses_turisticos:
+              preferenciasGuia.interesses_turisticos
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean),
+          },
+          historico: guiaHistorico.slice(-20),
+          pergunta,
           clima_info: selected.clima,
-          atrativos: selected.atrativos,
+          atrativos: selected.atrativos.map((atrativo) => atrativo.nome),
           gastronomia: selected.gastronomia,
         },
         user,
-        (c) => setGuia((t) => t + c),
+        (event) => {
+          if (event.chunk) {
+            responseText += event.chunk;
+            setGuia((text) => text + event.chunk);
+          }
+          if (event.fallback) fallback = true;
+        },
         controller.signal,
+        guiaIdioma,
       );
+      if (!fallback && responseText.trim()) {
+        setGuiaHistorico((history) =>
+          [
+            ...history,
+            {
+              role: "user",
+              content: pergunta || "Crie o guia personalizado da viagem.",
+            },
+            { role: "assistant", content: responseText },
+          ].slice(-20),
+        );
+        setGuiaPergunta("");
+      }
     } catch (e) {
-      if (e.name !== "AbortError") setError(e.message);
+      if (e.name !== "AbortError")
+        setError("O guia está indisponível. Tente novamente mais tarde.");
     } finally {
       if (streamController.current === controller) setGuideLoading(false);
     }
@@ -298,34 +349,56 @@ export default function App() {
       setError(e.message);
     }
   }
-  async function gpx() {
+  async function solicitarDespacho(event) {
+    event.preventDefault();
+    setDespachando(true);
+    setErroDespacho("");
+    setEstadoDespacho(null);
     try {
-      const r = await api(ROOT + "/exportar/gpx", {
+      const resultado = await api(ROOT + "/despachar", {
         method: "POST",
         user,
-        body: { ...selected, geometria: mapa.geometria },
-        raw: true,
+        body: {
+          canal: canalDespacho,
+          destinatario: destinatarioDespacho,
+          roteiro: {
+            origem: selected.origem,
+            destino: selected.destino,
+            dias_estadia: selected.dias_estadia,
+            estilo_viagem: selected.estilo_viagem,
+            resumo_rota: mapa?.distancia_km
+              ? `${mapa.distancia_km} km · ${mapa.duracao_minutos} min`
+              : "Distância indisponível",
+            atrativos: selected.atrativos.map((atrativo) => atrativo.nome),
+            gastronomia: selected.gastronomia,
+            clima: {
+              temperatura: selected.clima.temperatura || "N/D",
+              sensacao: selected.clima.sensacao || "N/D",
+              vento: selected.clima.vento || "N/D",
+            },
+          },
+        },
       });
-      const url = URL.createObjectURL(await r.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "roteiro.gpx";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setEstadoDespacho(resultado);
+      setDestinatarioDespacho("");
     } catch (e) {
-      setError(e.message);
+      setErroDespacho(
+        e.message || "Não foi possível solicitar o envio neste momento.",
+      );
+    } finally {
+      setDespachando(false);
     }
   }
-  async function share() {
+  async function atualizarEstadoDespacho() {
+    if (!estadoDespacho?.despacho_id) return;
     try {
-      const r = await api(ROOT + "/compartilhar", {
-        method: "POST",
-        user,
-        body: { canal: "whatsapp", roteiro: selected },
-      });
-      window.open(r.link, "_blank", "noopener,noreferrer");
-    } catch (e) {
-      setError(e.message);
+      const result = await api(
+        ROOT + "/despachos/" + estadoDespacho.despacho_id,
+        { user },
+      );
+      setEstadoDespacho(result);
+    } catch {
+      setErroDespacho("Não foi possível consultar o estado do envio.");
     }
   }
   async function restore() {
@@ -422,23 +495,6 @@ export default function App() {
               ))}
             </section>
           )}
-          {tele && (
-            <section className="panel" aria-label="Telemetria">
-              <h2>Telemetria</h2>
-              <p>
-                API: {tele.latency} · Total da operação: {tele.total} ms ·
-                Viagens salvas: {tele.roteiros_gerados} · Requisições ativas:{" "}
-                {tele.conexoes_ativas}
-              </p>
-              <p>ID: {tele.requestId}</p>
-              <p>
-                {Object.entries(tele.circuitos || {})
-                  .map(([n, s]) => `${n}: ${s}`)
-                  .join(" · ")}
-                . Circuito fechado não confirma disponibilidade em tempo real.
-              </p>
-            </section>
-          )}
           {selected && (
             <section className="panel">
               <h2>
@@ -526,10 +582,6 @@ export default function App() {
                 )}
               </details>
               <div className="actions">
-                <button disabled={!mapa?.geometria?.length} onClick={gpx}>
-                  Baixar GPX
-                </button>
-                <button onClick={share}>Compartilhar WhatsApp</button>
                 <a
                   target="_blank"
                   rel="noreferrer"
@@ -547,13 +599,195 @@ export default function App() {
                   {guideLoading ? "Gerando…" : "Gerar guia com IA"}
                 </button>
               </div>
-              <article
-                className="guide-panel"
-                aria-live="polite"
-                style={{ whiteSpace: "pre-wrap" }}
-              >
-                {guia}
-              </article>
+              <section className="guide-panel" aria-label="Guia conversacional">
+                <h3>Personalizar guia Gemini</h3>
+                <label>
+                  Idioma do guia
+                  <select
+                    value={guiaIdioma}
+                    onChange={(event) => setGuiaIdioma(event.target.value)}
+                  >
+                    <option value="pt">Português</option>
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                    <option value="fr">Français</option>
+                    <option value="zh">中文 (普通话)</option>
+                    <option value="hi">हिन्दी</option>
+                    <option value="ar">العربية</option>
+                    <option value="ru">Русский</option>
+                  </select>
+                </label>
+                <details>
+                  <summary>Preferências de viagem</summary>
+                  <label>
+                    Ritmo da viagem
+                    <select
+                      value={preferenciasGuia.ritmo}
+                      onChange={(event) =>
+                        setPreferenciasGuia({
+                          ...preferenciasGuia,
+                          ritmo: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="tranquilo">Tranquilo</option>
+                      <option value="moderado">Moderado</option>
+                      <option value="intenso">Intenso</option>
+                    </select>
+                  </label>
+                  <label>
+                    Acompanhantes
+                    <input
+                      maxLength={160}
+                      value={preferenciasGuia.acompanhantes}
+                      onChange={(event) =>
+                        setPreferenciasGuia({
+                          ...preferenciasGuia,
+                          acompanhantes: event.target.value,
+                        })
+                      }
+                      placeholder="Ex.: família com crianças"
+                    />
+                  </label>
+                  <label>
+                    Preferências gastronômicas
+                    <input
+                      maxLength={300}
+                      value={preferenciasGuia.preferencias_gastronomicas}
+                      onChange={(event) =>
+                        setPreferenciasGuia({
+                          ...preferenciasGuia,
+                          preferencias_gastronomicas: event.target.value,
+                        })
+                      }
+                      placeholder="Ex.: vegetariana, sem lactose"
+                    />
+                  </label>
+                  <label>
+                    Interesses turísticos (separados por vírgula)
+                    <input
+                      maxLength={500}
+                      value={preferenciasGuia.interesses_turisticos}
+                      onChange={(event) =>
+                        setPreferenciasGuia({
+                          ...preferenciasGuia,
+                          interesses_turisticos: event.target.value,
+                        })
+                      }
+                      placeholder="Ex.: museus, natureza, arquitetura"
+                    />
+                  </label>
+                </details>
+                {guiaHistorico.length > 0 && (
+                  <div className="gemini-history" aria-label="Histórico da conversa">
+                    {guiaHistorico
+                      .filter(
+                        (message) =>
+                          message.role !== "assistant" ||
+                          message.content !== guia,
+                      )
+                      .map((message, index) => (
+                        <article
+                          className={`gemini-message gemini-message-${message.role}`}
+                          key={`${index}-${message.role}`}
+                          dir={guiaIdioma === "ar" ? "rtl" : "auto"}
+                        >
+                          <strong>
+                            {message.role === "user" ? "Você" : "Guia"}:
+                          </strong>
+                          {message.role === "assistant" ? (
+                            <GeminiMarkdown
+                              content={message.content}
+                              language={guiaIdioma}
+                            />
+                          ) : (
+                            <p>
+                              <bdi dir="auto">{message.content}</bdi>
+                            </p>
+                          )}
+                        </article>
+                      ))}
+                  </div>
+                )}
+                <label>
+                  Pergunte ou solicite um ajuste
+                  <textarea
+                    maxLength={1000}
+                    value={guiaPergunta}
+                    onChange={(event) => setGuiaPergunta(event.target.value)}
+                    placeholder="Ex.: reduza o ritmo e sugira opções adequadas para crianças"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={guideLoading}
+                  onClick={guide}
+                >
+                  {guideLoading
+                    ? "Gerando…"
+                    : guiaHistorico.length
+                      ? "Enviar pergunta"
+                      : "Gerar guia personalizado"}
+                </button>
+                <article className="gemini-current" aria-live="polite">
+                  <GeminiMarkdown content={guia} language={guiaIdioma} />
+                </article>
+              </section>
+              <form className="dispatch-form" onSubmit={solicitarDespacho}>
+                <h3>Enviar roteiro</h3>
+                <label>
+                  Canal
+                  <select
+                    value={canalDespacho}
+                    onChange={(event) => setCanalDespacho(event.target.value)}
+                  >
+                    <option value="email">E-mail</option>
+                    <option value="whatsapp">WhatsApp</option>
+                  </select>
+                </label>
+                <label>
+                  {canalDespacho === "email" ? "E-mail do destinatário" : "Telefone (formato +5511999999999)"}
+                  <input
+                    type={canalDespacho === "email" ? "email" : "tel"}
+                    required
+                    maxLength={254}
+                    pattern={
+                      canalDespacho === "whatsapp"
+                        ? "\\+[1-9][0-9]{7,14}"
+                        : undefined
+                    }
+                    value={destinatarioDespacho}
+                    onChange={(event) =>
+                      setDestinatarioDespacho(event.target.value)
+                    }
+                  />
+                </label>
+                <button type="submit" disabled={despachando}>
+                  {despachando ? "Solicitando…" : "Solicitar envio"}
+                </button>
+                {estadoDespacho && (
+                  <div role="status">
+                    {estadoDespacho.status === "solicitacao_recebida" &&
+                      "Solicitação recebida. Isso não confirma a entrega."}
+                    {estadoDespacho.status === "processando" &&
+                      "Em processamento; a entrega ainda não foi confirmada."}
+                    {estadoDespacho.status === "entregue" &&
+                      "Entrega confirmada pelo provedor."}
+                    {estadoDespacho.status === "falhou" &&
+                      "Não foi possível concluir o processamento. Tente novamente."}
+                    {estadoDespacho.status !== "entregue" &&
+                      estadoDespacho.status !== "falhou" && (
+                        <button
+                          type="button"
+                          onClick={atualizarEstadoDespacho}
+                        >
+                          Atualizar estado
+                        </button>
+                      )}
+                  </div>
+                )}
+                {erroDespacho && <p role="alert">{erroDespacho}</p>}
+              </form>
               <h3>Atrativos</h3>
               {selected.atrativos.length ? (
                 selected.atrativos.map((a) => (

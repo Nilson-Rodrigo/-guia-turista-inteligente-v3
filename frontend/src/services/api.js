@@ -1,18 +1,21 @@
 const BASE = import.meta.env.VITE_API_URL || "http://localhost:8001";
 export async function api(
   path,
-  { method = "GET", body, user, raw = false } = {},
+  { method = "GET", body, user, raw = false, language } = {},
 ) {
   const response = await fetch(BASE + path, {
     method,
     headers: {
       "Content-Type": "application/json",
       ...(user ? { "X-User-Id": user.id } : {}),
+      ...(language ? { "Accept-Language": language } : {}),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!response.ok) {
     const e = await response.json().catch(() => ({}));
+    if (response.status >= 500)
+      throw new Error("Serviço temporariamente indisponível. Tente novamente.");
     throw new Error(
       typeof e.detail === "string"
         ? e.detail
@@ -23,14 +26,19 @@ export async function api(
   if (response.status === 204) return null;
   return response.json();
 }
-export async function streamGuia(body, user, onChunk, signal) {
+export async function streamGuia(body, user, onEvent, signal, language) {
   const r = await fetch(BASE + "/api/v1/roteiros/stream-guia", {
     method: "POST",
     signal,
-    headers: { "Content-Type": "application/json", "X-User-Id": user.id },
+    headers: {
+      "Content-Type": "application/json",
+      "X-User-Id": user.id,
+      "Accept-Language": language || "pt",
+    },
     body: JSON.stringify(body),
   });
-  if (!r.ok || !r.body) throw new Error("Falha no guia: " + r.status);
+  if (!r.ok || !r.body)
+    throw new Error("O guia está indisponível. Tente novamente mais tarde.");
   const reader = r.body.getReader(),
     decoder = new TextDecoder();
   let buffer = "";
@@ -48,7 +56,7 @@ export async function streamGuia(body, user, onChunk, signal) {
           .join("\n");
         if (data) {
           const e = JSON.parse(data);
-          onChunk(e.chunk);
+          onEvent(e);
         }
       }
       if (done) break;

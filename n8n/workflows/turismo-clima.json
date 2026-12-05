@@ -1,0 +1,130 @@
+{
+  "name": "turismo-clima",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "turismo-clima",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "climate-webhook",
+      "name": "Webhook clima",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [240, 300],
+      "webhookId": "turismo-clima"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const event = $json.body || $json;\nconst auth = String(($json.headers || {}).authorization || '');\nif (!$env.N8N_WEBHOOK_AUTH_TOKEN || auth !== `Bearer ${$env.N8N_WEBHOOK_AUTH_TOKEN}`) throw new Error('Unauthorized webhook');\nconst latitude = Number(event.latitude);\nconst longitude = Number(event.longitude);\nif (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) throw new Error('Invalid coordinates');\nconst supported = ['pt', 'en', 'es', 'fr', 'zh', 'hi', 'ar', 'ru'];\nconst language = supported.includes(event.language) ? event.language : 'pt';\nreturn { json: { correlation_id: String(event.correlation_id || ''), latitude, longitude, language } };"
+      },
+      "id": "climate-validate",
+      "name": "Validar entrada autenticada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {"name": "latitude", "value": "={{$json.latitude}}"},
+            {"name": "longitude", "value": "={{$json.longitude}}"},
+            {"name": "current", "value": "temperature_2m,apparent_temperature,precipitation,relative_humidity_2m,wind_speed_10m"},
+            {"name": "hourly", "value": "precipitation_probability"},
+            {"name": "forecast_days", "value": "1"},
+            {"name": "timezone", "value": "auto"}
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {"responseFormat": "json"}
+          }
+        }
+      },
+      "id": "climate-open-meteo",
+      "name": "Consultar Open-Meteo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const current = $json.current || {};\nconst probabilities = ($json.hourly || {}).precipitation_probability || [];\nconst nextHours = probabilities.slice(0, 12).map(Number).filter(Number.isFinite);\nconst rainChance = nextHours.length ? Math.max(...nextHours) : null;\nconst rain = Number(current.precipitation || 0) > 0 || (rainChance !== null && rainChance >= 50);\nconst weather = {\n  temperatura: Number.isFinite(Number(current.temperature_2m)) ? `${current.temperature_2m} °C` : 'N/D',\n  sensacao: Number.isFinite(Number(current.apparent_temperature)) ? `${current.apparent_temperature} °C` : 'N/D',\n  umidade: Number.isFinite(Number(current.relative_humidity_2m)) ? `${current.relative_humidity_2m}%` : 'N/D',\n  vento: Number.isFinite(Number(current.wind_speed_10m)) ? `${current.wind_speed_10m} km/h` : 'N/D'\n};\nreturn { json: { ...$('Validar entrada autenticada').first().json, weather, rain, rainChance } };"
+      },
+      "id": "climate-evaluate",
+      "name": "Avaliar chuva e temperatura",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/{{$env.GEMINI_MODEL || 'gemini-2.5-flash'}}:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "x-goog-api-key", "value": "={{$env.GEMINI_API_KEY}}"},
+            {"name": "Content-Type", "value": "application/json"}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { contents: [{ parts: [{ text: `Respond only in language code ${$json.language}. Provide concise, cautious tourist advice based only on these current Open-Meteo data: ${JSON.stringify($json.weather)}. Rain risk in next 12 hours: ${$json.rain ? 'elevated' : 'not indicated'}; precipitation probability: ${$json.rainChance === null ? 'unavailable' : $json.rainChance + '%'}. Do not invent forecasts, attractions, opening hours or availability. Recommend checking conditions before departure.` }] } }] } }}",
+        "options": {
+          "response": {
+            "response": {"responseFormat": "json"}
+          }
+        }
+      },
+      "id": "climate-gemini",
+      "name": "Gerar orientação com Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $('Avaliar chuva e temperatura').first().json;\nconst text = (((($json.candidates || [])[0] || {}).content || {}).parts || []).map(part => part.text || '').join('\\n').trim();\nreturn { json: { weather: source.weather, guidance: text.slice(0, 1000), correlation_id: source.correlation_id } };"
+      },
+      "id": "climate-output",
+      "name": "Preparar resposta climática",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 300]
+    }
+  ],
+  "connections": {
+    "Webhook clima": {
+      "main": [[{"node": "Validar entrada autenticada", "type": "main", "index": 0}]]
+    },
+    "Validar entrada autenticada": {
+      "main": [[{"node": "Consultar Open-Meteo", "type": "main", "index": 0}]]
+    },
+    "Consultar Open-Meteo": {
+      "main": [[{"node": "Avaliar chuva e temperatura", "type": "main", "index": 0}]]
+    },
+    "Avaliar chuva e temperatura": {
+      "main": [[{"node": "Gerar orientação com Gemini", "type": "main", "index": 0}]]
+    },
+    "Gerar orientação com Gemini": {
+      "main": [[{"node": "Preparar resposta climática", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ff681153-b09a-4f20-928e-b6aa31a63f24",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

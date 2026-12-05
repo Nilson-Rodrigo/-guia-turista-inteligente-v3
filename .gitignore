@@ -4,7 +4,11 @@ dist/
 __pycache__/
 .pytest_cache/
 .env
+.env.local
+.env.*.local
 *.swp
 *.swo
+.vscode/
 static/data/*.json
 static/data/*.lock
+backend/static/data/viagens.json

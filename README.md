@@ -1,45 +1,49 @@
-# Guia do Turista Inteligente — Atividade 2
+# Guia Turista Inteligente V3 — AT07 Sistema Viajante com n8n
 
 Versão desenvolvida a partir do projeto enviado, com backend FastAPI e frontend React/Vite. Leia este arquivo antes de executar.
 
 ## Requisitos
 
-- Python 3.11 ou superior.
-- Node.js 22.12 ou superior (Node 24 recomendado).
+- Python compatível com `backend/requirements.txt` (ambiente testado nesta entrega: Python 3.14).
+- Node.js 22.12 ou superior.
 - Internet para instalar dependências e consultar mapas e APIs.
+- Instância n8n acessível pela rede para ativar os workflows; sua configuração é uma etapa externa.
 
-## 1. Backend — primeiro terminal
+## 1. Backend — PowerShell na raiz
 
-Na pasta extraída:
-
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-cp .env.example .env
-python -m uvicorn app.main:app --reload --port 8001
+```powershell
+.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+Copy-Item backend\.env.example backend\.env
+.\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --port 8001
 ```
 
-Antes de iniciar, edite `backend/.env`:
+Se `backend\.venv` ainda não existir, crie o ambiente com Python compatível e instale as dependências. Execute testes Python somente com esse interpretador virtual.
+
+Edite `backend/.env`:
 
 ```dotenv
 GEMINI_API_KEY=sua_chave
-GEMINI_MODEL=gemini-flash-latest
+GEMINI_MODEL=gemini-2.5-flash
 GOOGLE_CLIENT_ID=seu_cliente.apps.googleusercontent.com
 CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+SUPPORT_API_KEY=segredo-aleatorio-com-pelo-menos-32-caracteres
+DELIVERY_RECEIPT_KEY=segredo-diferente-para-recibos-de-entrega
+N8N_WEBHOOK_AUTH_TOKEN=segredo-compartilhado-com-o-n8n
+N8N_DLQ_WEBHOOK_URL=
+N8N_DISPATCH_WEBHOOK_URL=
+N8N_CLIMATE_WEBHOOK_URL=
 ```
 
-A chave Gemini fica SOMENTE no backend. Obtenha-a em https://aistudio.google.com/apikey. O nome do modelo é configurável conforme sua conta e disponibilidade.
+A chave Gemini fica somente no backend. Obtenha-a em https://aistudio.google.com/apikey. Nunca coloque chaves de suporte/webhook no frontend. Se os URLs n8n estiverem vazios, despacho e DLQ são tratados como indisponíveis; o clima continua usando Open-Meteo diretamente como fallback.
 
-API: http://localhost:8001/docs. Saúde: `/healthz`, prontidão: `/readyz`, métricas: `/metrics`.
+API: http://localhost:8001/docs. Saúde e prontidão públicas: `/healthz`, `/readyz`. Telemetria exige `X-Support-Key`.
 
 ## 2. Frontend — segundo terminal
 
-```bash
-cd frontend
+```powershell
+Set-Location frontend
 npm ci
-cp .env.example .env
+Copy-Item .env.example .env
 npm run dev
 ```
 
@@ -64,58 +68,78 @@ Reinicie os servidores após editar `.env`.
 - Perfil de elevação Open-Meteo (Copernicus GLO-90) e ajuste didático de consumo.
 - Custos, pedágios informados manualmente e rateio por passageiros.
 - Projeção de paradas com reserva de 18%, calculadas pela distância acumulada da geometria.
-- Gemini com SDK oficial e streaming SSE; cancelamento do streaming ao trocar de viagem.
+- Gemini conversacional com streaming SSE, histórico recente e personalização de ritmo, acompanhantes, gastronomia e interesses.
+- Seleção de português, inglês, espanhol, francês, mandarim, hindi, árabe e russo; idioma propagado por `Accept-Language` e pelo corpo da solicitação.
+- Nomes próprios, patrimônios e pratos regionais preservados como dados; fallback amigável quando a IA fica indisponível.
 - Catálogo local de destinos/atrativos/gastronomia e marcação de visitas.
 - Sugestões pelo GPS para quatro destinos do catálogo acima de 400 km em linha reta.
 - Histórico isolado por usuário, exclusão e persistência JSON atômica com file lock.
 - Visitante de duas horas e Google; alternância sem perder a conta Google salva.
-- Exportação GPX 1.1, link WhatsApp e Google Maps.
-- Tema persistido, status de rede, ErrorBoundary e métricas de latência.
+- Despacho autenticado de roteiro por e-mail/WhatsApp via webhook n8n, com estados distintos para solicitação, processamento e entrega confirmada.
+- Tema persistido, status de rede e ErrorBoundary. Métricas, traces e latência não são exibidos na interface pública.
 
 ## Limites que precisam ser conhecidos na apresentação
 
-- Os serviços externos são reais, mas esta entrega foi validada com respostas simuladas nos testes. Não foram usadas chaves pessoais para testar Gemini ou login Google ao vivo.
-- Não há garantia de resposta abaixo de 1.000 ms. A latência deve ser medida na rede da apresentação. O tempo de API e o tempo total da operação são mostrados separadamente.
+- Gemini, n8n, Resend e WhatsApp exigem configuração e validação reais. Testes automatizados usam mocks identificados e não comprovam entrega remota.
 - O autocomplete usa um catálogo local de oito destinos, não todos os municípios brasileiros. Outros municípios podem ser digitados e geocodificados.
 - As paradas não são postos/eletropostos confirmados; são pontos projetados de autonomia. Confirme a infraestrutura real antes de viajar.
 - Pedágios são fornecidos manualmente. Não existe integração com tarifas rodoviárias atualizadas.
 - O perfil de relevo utiliza até vinte amostras; o ajuste de consumo é uma regra didática, não um modelo físico validado.
-- O compartilhamento prepara um link para o usuário enviar no WhatsApp; não envia mensagens automaticamente.
-- A exportação GPX contém o traçado em latitude/longitude, sem elevações ou catálogo de waypoints.
+- Sem recibo autenticado do provedor, uma solicitação não é apresentada como entregue.
+- WhatsApp exige configuração oficial da Meta, consentimento do destinatário e cumprimento das regras de templates/janela de conversa.
+- Workflows n8n são importáveis, começam desativados e dependem de credenciais, variáveis, validação de recibos e URL do backend acessível pela rede.
 - Sessões e circuitos são mantidos em memória; execute com um único worker. Reiniciar o backend exige entrar novamente; viagens Google permanecem no arquivo JSON e voltam após novo login. Visitantes recebem uma identidade nova a cada login.
 - `X-User-Id` segue o contrato didático da atividade. Para produção, substituir por token de sessão secreto e aplicar controles adicionais.
 - O estado `closed` dos circuitos significa que chamadas são permitidas; não constitui uma verificação ativa da disponibilidade.
 
+## Endpoints internos de suporte
+
+Todos exigem `X-Support-Key`, definida somente no backend com pelo menos 32 caracteres aleatórios. Não exponha essa chave ao navegador.
+
+- `GET /api/v1/internal/status`
+- `GET /api/v1/internal/uptime`
+- `GET /api/v1/internal/telemetria`
+- `POST /api/v1/internal/testardlq`
+- `POST /api/v1/internal/despachos/{despacho_id}/status`
+
+O caminho legado `/api/v1/telemetria/*` também requer chave. A rota pública `/metrics` foi removida.
+
+## Workflows n8n
+
+Consulte [`n8n/README.md`](./n8n/README.md). Os quatro arquivos JSON ficam em `n8n/workflows/` e precisam ser importados, configurados e ativados pelo responsável pela instância. Um n8n remoto precisa de `BACKEND_URL` HTTPS acessível entre máquinas; `localhost` no servidor n8n não alcança o computador do backend. Nenhum workflow foi ativado ou validado remotamente nesta entrega. A entrega só pode ser confirmada após configurar e validar a assinatura do webhook real do provedor; `DELIVERY_RECEIPT_KEY` apenas autentica n8n → backend.
+
 ## Testes e qualidade
 
-Na raiz (mesmo nível das pastas backend e frontend), após instalar dependências Python:
+Na raiz do repositório, com o ambiente virtual do projeto:
 
-```bash
-python -m pytest -v
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest backend\tests -v
 ```
 
 No frontend:
 
-```bash
+```powershell
+Set-Location frontend
 npm test
 npm run lint
 npm run build
 ```
 
-Inclui teste de fluxo da interface com APIs simuladas. Validação desta entrega: 18 testes de backend e 12 de frontend aprovados; build e lint aprovados. O editor não apontou diagnósticos nos arquivos alterados, mas ainda não há type check automatizado configurado. Testes de backend usam `httpx.MockTransport`, sem depender da disponibilidade da internet.
+Testes de integrações usam mocks identificados e não dependem de n8n ou credenciais reais. Após configurar a instância, preencha o checklist de [`docs/evidencias/README.md`](./docs/evidencias/README.md).
 
 ## Divisão para apresentação
 
 1. Frontend: `App.jsx`, `RoteiroForm.jsx`, `MapaRota.jsx`, `services/api.js`, `geolocation.js`, CSS, login e sessão.
 2. Backend: `main.py`, `/planejar`, `core/dependencies.py`, concorrência e circuit breakers.
 3. Dados: schemas, `custos_service.py`, `postos_service.py`, `altimetria_service.py` e `storage_service.py` (JSON em `backend/static/data/`).
-4. Streaming/QA: `gemini_service.py`, SSE, `gpx_service.py`, métricas e `test_roteiros.py`.
+4. Integrações: serviços Gemini/n8n, workflows importáveis e endpoints internos de suporte.
 
 Cada aluno deve estudar e conseguir defender o código que apresenta. Este ZIP não inclui `.venv`, `node_modules`, chaves ou dados pessoais.
 
-## Pendências para a entrega final
+## Pendências para validação final
 
-- Integrar um catálogo real de postos e eletropostos ao mapa; as paradas atuais são projeções de autonomia.
-- Configurar um type checker automatizado para Python e JavaScript/React.
-- Repetir o teste manual com os processos atualizados nas portas 8001 e 5173; durante esta validação elas já estavam ocupadas, então foram usadas portas alternativas.
-- Definir a divisão da demonstração individual entre os integrantes da equipe.
+- Importar, configurar, ativar e testar os workflows na instância n8n do professor/colega.
+- Configurar e verificar, em ambiente real, credenciais Telegram, Resend/WhatsApp Cloud API e Gemini.
+- Confirmar HTTPS/rede do backend a partir do n8n remoto.
+- Integrar recibos oficiais de entrega do provedor, validando assinatura/documentação antes de marcar um envio como `entregue`.
+- Coletar as evidências listadas em `docs/evidencias/README.md`.

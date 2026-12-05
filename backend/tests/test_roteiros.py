@@ -43,15 +43,14 @@ def test_cors_allows_local_frontend_hosts(client,origin):
     response=client.get('/healthz',headers={'Origin':origin})
     assert response.headers.get('access-control-allow-origin')==origin
 
-def test_telemetry_summary_returns_circuit_states(client,headers):
+def test_telemetry_is_not_public_without_support_key(client,headers):
     response=client.get('/api/v1/telemetria/resumo',headers=headers)
-    assert response.status_code==200
-    assert response.json()['circuitos']['gemini']=='closed'
+    assert response.status_code in (401,503)
 
 def test_history_isolation_delete(client,headers):
     r=client.post('/api/v1/roteiros/planejar',json=DATA,headers=headers);assert r.status_code==200,r.text
     trip=r.json();assert trip['origem']=='Recife - PE'
-    assert 'X-Process-Time' in r.headers
+    assert 'X-Process-Time' not in r.headers
     assert client.get('/api/v1/roteiros',headers=headers).json()[0]['id']==trip['id']
     other={'X-User-Id':client.post('/api/v1/auth/demo').json()['usuario']['id']}
     assert client.get('/api/v1/roteiros',headers=other).json()==[]
@@ -73,8 +72,7 @@ def test_map_gpx_stream(client,headers):
     assert r.json()['altimetria']['disponivel']
     assert r.json()['altimetria']['elevacoes_m']==[100,200]
     gpx=client.post('/api/v1/roteiros/exportar/gpx',headers=headers,json={'geometria':r.json()['geometria']})
-    from xml.etree.ElementTree import fromstring
-    assert fromstring(gpx.content).attrib['version']=='1.1'
+    assert gpx.status_code==404
     stream=client.post('/api/v1/roteiros/stream-guia',headers=headers,json={'destino':'Recife'})
     e=json.loads(stream.text.split('data: ')[1]);assert e['done'] and e['fallback']
 
