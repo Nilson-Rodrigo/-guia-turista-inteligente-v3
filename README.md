@@ -14,7 +14,7 @@ Versão desenvolvida a partir do projeto enviado, com backend FastAPI e frontend
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 Copy-Item backend\.env.example backend\.env
-.\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --port 8001
+.\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --port 8000
 ```
 
 Se `backend\.venv` ainda não existir, crie o ambiente com Python compatível e instale as dependências. Execute testes Python somente com esse interpretador virtual.
@@ -36,7 +36,7 @@ N8N_CLIMATE_WEBHOOK_URL=
 
 A chave Gemini fica somente no backend. Obtenha-a em https://aistudio.google.com/apikey. Nunca coloque chaves de suporte/webhook no frontend. Se os URLs n8n estiverem vazios, despacho e DLQ são tratados como indisponíveis; o clima continua usando Open-Meteo diretamente como fallback.
 
-API: http://localhost:8001/docs. Saúde e prontidão públicas: `/healthz`, `/readyz`. Telemetria exige `X-Support-Key`.
+API: http://localhost:8000/docs. Saúde e prontidão públicas: `/healthz`, `/readyz`. Telemetria exige `X-Support-Key`.
 
 ## 2. Frontend — segundo terminal
 
@@ -52,7 +52,7 @@ Abra http://localhost:5173. O backend deve continuar aberto no outro terminal.
 Para Google, coloque em `frontend/.env` o mesmo Client ID do backend:
 
 ```dotenv
-VITE_API_URL=http://localhost:8001
+VITE_API_URL=http://localhost:8000
 VITE_GOOGLE_CLIENT_ID=seu_cliente.apps.googleusercontent.com
 ```
 

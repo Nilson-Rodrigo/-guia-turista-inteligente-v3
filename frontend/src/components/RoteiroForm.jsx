@@ -40,14 +40,15 @@ export default function RoteiroForm({
   );
   return (
     <form className="planner" onSubmit={onSubmit}>
-      <h2>Planejar viagem</h2>
+      <div className="planner-heading"><span className="travel-step">01 / PLANEJAMENTO</span><h2>Planejar viagem</h2><p>Escolha seu destino e personalize os detalhes do trajeto.</p></div>
       <div className="form-grid">
         {["origem", "destino"].map((tipo) => (
-          <div className="form-grid" key={tipo}>
+          <div className="form-grid location-fields" key={tipo}>
             <label>
               {tipo === "origem" ? "Origem" : "Destino"}
               <input
                 list="cidades"
+                placeholder={tipo === "origem" ? "Cidade de partida" : "Cidade de destino"}
                 required
                 value={form[tipo + "_cidade"]}
                 onChange={(e) => change(tipo + "_cidade", e.target.value)}
@@ -120,12 +121,12 @@ export default function RoteiroForm({
         {number("pedagios", "Pedágios estimados (R$)", 0)}
       </div>
       <p>Pedágios informados por você; valores de viagem são estimativas.</p>
-      <button type="button" onClick={onGPS}>
+      <div className="planner-actions"><button type="button" onClick={onGPS}>
         Usar GPS para sugerir destinos acima de 400 km
       </button>
       <button className="primary-button" disabled={loading}>
         {loading ? "Planejando…" : "Gerar roteiro"}
-      </button>
+      </button></div>
     </form>
   );
 }
